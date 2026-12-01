@@ -1,4 +1,3 @@
-
 import os
 import sqlite3
 from datetime import datetime
@@ -294,6 +293,56 @@ async def awards_results(interaction: discord.Interaction):
             embed.add_field(name=label, value=result, inline=False)
 
     await interaction.response.send_message(embed=embed)
+
+
+@bot.tree.command(
+    name="awards_status",
+    description="Privately check who has voted in the current awards"
+)
+@app_commands.default_permissions(manage_guild=True)
+async def awards_status(interaction: discord.Interaction):
+    if not interaction.guild:
+        await interaction.response.send_message(
+            "Use this command inside the JGW server.", ephemeral=True
+        )
+        return
+    if not interaction.user.guild_permissions.manage_guild:
+        await interaction.response.send_message(
+            "You need Manage Server permission.", ephemeral=True
+        )
+        return
+
+    cycle = get_setting("active_cycle")
+    if not cycle:
+        await interaction.response.send_message(
+            "There isn't an open awards vote.", ephemeral=True
+        )
+        return
+
+    with db() as con:
+        voters = con.execute(
+            "SELECT DISTINCT voter_id FROM votes WHERE cycle=?",
+            (cycle,),
+        ).fetchall()
+
+    voter_ids = [row[0] for row in voters]
+
+    if voter_ids:
+        voter_mentions = "\n".join(f"<@{voter_id}>" for voter_id in voter_ids)
+    else:
+        voter_mentions = "No one has voted yet."
+
+    embed = discord.Embed(
+        title="🗳️ Private Voting Status",
+        description=(
+            f"**Awards cycle:** `{cycle}`\n"
+            f"**Members who have voted:** `{len(voter_ids)}`\n\n"
+            f"{voter_mentions}"
+        ),
+        color=discord.Color.blurple(),
+    )
+
+    await interaction.response.send_message(embed=embed, ephemeral=True)
 
 
 @bot.event
