@@ -96,7 +96,6 @@ class AwardUserSelect(discord.ui.UserSelect):
         cycle = get_setting("active_cycle")
         active_message_id = get_setting("active_message_id")
 
-        # Stops old monthly panels from accepting votes for a newer month.
         if (
             not cycle
             or not interaction.message
@@ -107,12 +106,14 @@ class AwardUserSelect(discord.ui.UserSelect):
             )
             return
 
-        nominee = self.values[0]  # Discord resolves this to a guild Member.
+        nominee = self.values[0]
+
         if nominee.bot:
             await interaction.response.send_message(
                 "Bots aren't eligible for awards.", ephemeral=True
             )
             return
+
         if nominee.id == interaction.user.id:
             await interaction.response.send_message(
                 "You can't vote for yourself.", ephemeral=True
@@ -144,7 +145,6 @@ class AwardsView(discord.ui.View):
 
 class JGWBot(commands.Bot):
     async def setup_hook(self):
-        # Re-registers the persistent dropdowns after a bot restart.
         self.add_view(AwardsView())
         await self.tree.sync()
 
@@ -164,11 +164,13 @@ async def awards_open(interaction: discord.Interaction):
             "Use this command inside the JGW server.", ephemeral=True
         )
         return
+
     if not interaction.user.guild_permissions.manage_guild:
         await interaction.response.send_message(
             "You need Manage Server permission.", ephemeral=True
         )
         return
+
     if get_setting("active_cycle"):
         await interaction.response.send_message(
             "An awards vote is already open. Close it first.", ephemeral=True
@@ -177,6 +179,7 @@ async def awards_open(interaction: discord.Interaction):
 
     now = datetime.now(TZ)
     cycle = now.strftime("%Y-%m")
+
     set_setting("active_cycle", cycle)
     set_setting("last_cycle", cycle)
 
@@ -201,6 +204,7 @@ async def awards_open(interaction: discord.Interaction):
     await interaction.response.send_message(
         "Creating the voting panel…", ephemeral=True
     )
+
     message = await interaction.channel.send(embed=embed, view=AwardsView())
     set_setting("active_message_id", str(message.id))
 
@@ -216,6 +220,7 @@ async def awards_close(interaction: discord.Interaction):
             "Use this command inside the JGW server.", ephemeral=True
         )
         return
+
     if not interaction.user.guild_permissions.manage_guild:
         await interaction.response.send_message(
             "You need Manage Server permission.", ephemeral=True
@@ -223,6 +228,7 @@ async def awards_close(interaction: discord.Interaction):
         return
 
     cycle = get_setting("active_cycle")
+
     if not cycle:
         await interaction.response.send_message(
             "There isn't an open awards vote.", ephemeral=True
@@ -232,6 +238,7 @@ async def awards_close(interaction: discord.Interaction):
     set_setting("active_cycle", "")
     set_setting("active_message_id", "")
     set_setting("last_cycle", cycle)
+
     await interaction.response.send_message(
         f"Voting for **{cycle}** is closed. Run `/awards_results` to post the winners."
     )
@@ -248,11 +255,13 @@ async def awards_results(interaction: discord.Interaction):
             "Use this command inside the JGW server.", ephemeral=True
         )
         return
+
     if not interaction.user.guild_permissions.manage_guild:
         await interaction.response.send_message(
             "You need Manage Server permission.", ephemeral=True
         )
         return
+
     if get_setting("active_cycle"):
         await interaction.response.send_message(
             "Close voting before posting results.", ephemeral=True
@@ -260,6 +269,7 @@ async def awards_results(interaction: discord.Interaction):
         return
 
     cycle = get_setting("last_cycle")
+
     if not cycle:
         await interaction.response.send_message(
             "No awards results are available yet.", ephemeral=True
@@ -270,6 +280,7 @@ async def awards_results(interaction: discord.Interaction):
         title=f"🏆 JGW Awards Results — {cycle}",
         color=discord.Color.gold(),
     )
+
     with db() as con:
         for category, label in AWARDS.items():
             rows = con.execute(
@@ -296,16 +307,17 @@ async def awards_results(interaction: discord.Interaction):
 
 
 @bot.tree.command(
-    name="awards_status",
-    description="Privately check who has voted in the current awards"
+    name="awards_debug",
+    description="Private test view of who voted for whom this month"
 )
 @app_commands.default_permissions(manage_guild=True)
-async def awards_status(interaction: discord.Interaction):
+async def awards_debug(interaction: discord.Interaction):
     if not interaction.guild:
         await interaction.response.send_message(
             "Use this command inside the JGW server.", ephemeral=True
         )
         return
+
     if not interaction.user.guild_permissions.manage_guild:
         await interaction.response.send_message(
             "You need Manage Server permission.", ephemeral=True
@@ -313,6 +325,7 @@ async def awards_status(interaction: discord.Interaction):
         return
 
     cycle = get_setting("active_cycle")
+
     if not cycle:
         await interaction.response.send_message(
             "There isn't an open awards vote.", ephemeral=True
@@ -320,29 +333,27 @@ async def awards_status(interaction: discord.Interaction):
         return
 
     with db() as con:
-        voters = con.execute(
-            "SELECT DISTINCT voter_id FROM votes WHERE cycle=?",
+        rows = con.execute(
+            "SELECT category, voter_id, nominee_id FROM votes "
+            "WHERE cycle=? ORDER BY category, voter_id",
             (cycle,),
         ).fetchall()
 
-    voter_ids = [row[0] for row in voters]
+    if not rows:
+        await interaction.response.send_message(
+            "No votes have been recorded yet.", ephemeral=True
+        )
+        return
 
-    if voter_ids:
-        voter_mentions = "\n".join(f"<@{voter_id}>" for voter_id in voter_ids)
-    else:
-        voter_mentions = "No one has voted yet."
+    text = f"🔍 **Private test — {cycle}**\n\n"
 
-    embed = discord.Embed(
-        title="🗳️ Private Voting Status",
-        description=(
-            f"**Awards cycle:** `{cycle}`\n"
-            f"**Members who have voted:** `{len(voter_ids)}`\n\n"
-            f"{voter_mentions}"
-        ),
-        color=discord.Color.blurple(),
-    )
+    for category, voter_id, nominee_id in rows:
+        text += (
+            f"**{AWARDS[category]}**\n"
+            f"<@{voter_id}> voted for <@{nominee_id}>\n\n"
+        )
 
-    await interaction.response.send_message(embed=embed, ephemeral=True)
+    await interaction.response.send_message(text, ephemeral=True)
 
 
 @bot.event
