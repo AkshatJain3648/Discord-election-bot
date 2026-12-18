@@ -1,4 +1,3 @@
-
 import os
 import sqlite3
 from datetime import datetime
@@ -14,6 +13,9 @@ load_dotenv()
 TOKEN = os.getenv("DISCORD_TOKEN")
 DB_FILE = "jgw_awards.sqlite3"
 TZ = ZoneInfo("Asia/Kolkata")
+
+# Only this Discord user can run /awards_debug
+DEBUG_USER_ID = 497761922737897473
 
 AWARDS = {
     "yapper": "🗣️ Certified Yapper",
@@ -691,7 +693,7 @@ async def awards_restore_titles(interaction: discord.Interaction):
     )
 
 
-# ---------------- DEBUG VOTING ----------------
+# ---------------- DEBUG VOTING (OWNER ONLY) ----------------
 
 @bot.tree.command(
     name="awards_debug",
@@ -700,16 +702,10 @@ async def awards_restore_titles(interaction: discord.Interaction):
 @app_commands.default_permissions(manage_guild=True)
 async def awards_debug(interaction: discord.Interaction):
 
-    if not interaction.guild:
+    # Only the specific user ID can use this, not even admins
+    if interaction.user.id != DEBUG_USER_ID:
         await interaction.response.send_message(
-            "Use this command inside JGW.",
-            ephemeral=True,
-        )
-        return
-
-    if not interaction.user.guild_permissions.manage_guild:
-        await interaction.response.send_message(
-            "You need Manage Server permission.",
+            "You aren't allowed to use this command.",
             ephemeral=True,
         )
         return
@@ -746,7 +742,7 @@ async def awards_debug(interaction: discord.Interaction):
         )
 
     await interaction.response.send_message(
-        text,
+        text[:1900],
         ephemeral=True,
     )
 
