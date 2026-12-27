@@ -14,12 +14,11 @@ TOKEN = os.getenv("DISCORD_TOKEN")
 DB_FILE = "jgw_awards.sqlite3"
 TZ = ZoneInfo("Asia/Kolkata")
 
-# Only this Discord user can run /awards_debug
+# Only this Discord user can see the private vote log (via DM)
 DEBUG_USER_ID = 497761922737897473
 
 AWARDS = {
     "yapper": "🗣️ Certified Yapper",
-    "astrologer": "🔮 Best Astrologer",
     "chaos": "🌀 Agent of Chaos",
     "comedian": "😂 Server Comedian",
     "beyond": "🌌 Beyond the Stars",
@@ -27,10 +26,6 @@ AWARDS = {
 
 AWARD_DESCRIPTIONS = {
     "yapper": "The person keeping the server alive with their yappology.",
-    "astrologer": (
-        "The most intellectual astrologer, with insightful predictions "
-        "and an impressive depth of knowledge."
-    ),
     "chaos": (
         "The unpredictable force behind the server's wildest moments, "
         "random plot twists and beautiful chaos."
@@ -45,7 +40,6 @@ AWARD_DESCRIPTIONS = {
 # Short nickname titles
 AWARD_NICKNAMES = {
     "yapper": "🗣️ Yapper",
-    "astrologer": "🔮 Astro",
     "chaos": "🌀 Chaos",
     "comedian": "😂 Comic",
     "beyond": "🌌 Beyond",
@@ -298,6 +292,7 @@ class JGWBot(commands.Bot):
 
 
 intents = discord.Intents.default()
+intents.message_content = True
 
 bot = JGWBot(
     command_prefix="!",
@@ -693,30 +688,20 @@ async def awards_restore_titles(interaction: discord.Interaction):
     )
 
 
-# ---------------- DEBUG VOTING (OWNER ONLY) ----------------
+# ---------------- PRIVATE DEBUG (DM ONLY, OWNER ONLY) ----------------
 
-@bot.tree.command(
-    name="awards_debug",
-    description="Private test view of who voted for whom this month"
-)
-@app_commands.default_permissions(manage_guild=True)
-async def awards_debug(interaction: discord.Interaction):
+@bot.command(name="debug")
+async def debug_votes(ctx: commands.Context):
 
-    # Only the specific user ID can use this, not even admins
-    if interaction.user.id != DEBUG_USER_ID:
-        await interaction.response.send_message(
-            "You aren't allowed to use this command.",
-            ephemeral=True,
-        )
+    # Everyone except the owner, and the owner outside a DM, gets this
+    if ctx.guild is not None or ctx.author.id != DEBUG_USER_ID:
+        await ctx.send("Everything working fine")
         return
 
-    cycle = get_setting("active_cycle")
+    cycle = get_setting("active_cycle") or get_setting("last_cycle")
 
     if not cycle:
-        await interaction.response.send_message(
-            "There isn't an open awards vote.",
-            ephemeral=True,
-        )
+        await ctx.send("No awards cycle found.")
         return
 
     with db() as con:
@@ -727,24 +712,20 @@ async def awards_debug(interaction: discord.Interaction):
         ).fetchall()
 
     if not rows:
-        await interaction.response.send_message(
-            "No votes have been recorded yet.",
-            ephemeral=True,
-        )
+        await ctx.send(f"No votes recorded for {cycle}.")
         return
 
-    text = f"🔍 **Private test — {cycle}**\n\n"
+    text = f"🔍 **Private vote log — {cycle}**\n\n"
+    current_category = None
 
     for category, voter_id, nominee_id in rows:
-        text += (
-            f"**{AWARDS[category]}**\n"
-            f"<@{voter_id}> voted for <@{nominee_id}>\n\n"
-        )
+        if category != current_category:
+            text += f"\n**{AWARDS.get(category, category)}**\n"
+            current_category = category
+        text += f"<@{voter_id}> → <@{nominee_id}>\n"
 
-    await interaction.response.send_message(
-        text[:1900],
-        ephemeral=True,
-    )
+    for i in range(0, len(text), 1900):
+        await ctx.send(text[i:i + 1900])
 
 
 # ---------------- BOT EVENTS ----------------
